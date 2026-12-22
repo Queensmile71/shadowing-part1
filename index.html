@@ -199,19 +199,48 @@ function unitView(n){
 
   // recorder
   const recBtn = $('#recBtn'), myPlay = $('#myPlay'), note = $('#recNote');
+  const say = (en, ar) => { note.innerHTML = en + (ar ? `<div class="ar" style="margin-top:4px">${ar}</div>` : ''); };
+  const inApp = /FBAN|FBAV|Instagram|WhatsApp|Telegram|Snapchat|Line\/|; wv\)|Claude/i.test(navigator.userAgent);
+  let myAud = null;
   recBtn.onclick = async () => {
     if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({audio:true});
-      const chunks = []; recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = e => chunks.push(e.data);
-      recorder.onstop = () => { stream.getTracks().forEach(t=>t.stop()); if(recURL) URL.revokeObjectURL(recURL);
-        recURL = URL.createObjectURL(new Blob(chunks,{type:recorder.mimeType})); myPlay.disabled = false;
-        recBtn.innerHTML = '● Record again'; recBtn.classList.remove('on'); note.textContent = 'Done! Play your voice, then play the original and compare.'; };
-      recorder.start(); recBtn.innerHTML = '<span class="recdot"></span>Stop'; recBtn.classList.add('on'); note.textContent = 'Recording… read or shadow the text now.';
-    } catch(e) { note.textContent = 'Microphone is not available here. Open the book from its GitHub link (or the QR code) to record your voice.'; }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      say(inApp ? 'Recording does not work inside this app. Open the link in Safari or Chrome.' : 'This browser cannot record. Please open the book in Safari or Chrome.',
+          inApp ? 'التسجيل لا يعمل داخل هذا التطبيق. افتحي الرابط في متصفح Safari أو Chrome.' : 'هذا المتصفح لا يدعم التسجيل. افتحي الكتاب في Safari أو Chrome.');
+      return;
+    }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) {
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError'))
+        say('Microphone permission was blocked. Allow the microphone for this site, then try again. (iPhone: Settings › Safari › Microphone › Allow)',
+            'تم منع الميكروفون. اسمحي للموقع باستخدام الميكروفون ثم حاولي مرة أخرى. (في الآيفون: الإعدادات ‹ Safari ‹ الميكروفون ‹ السماح)');
+      else say('Could not start the microphone (' + (e && e.name || 'error') + ').', inApp ? 'افتحي الرابط في Safari أو Chrome بدل هذا التطبيق.' : 'تأكدي أن الميكروفون غير مستخدم في تطبيق آخر.');
+      return;
+    }
+    const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/aac', 'audio/ogg'];
+    const mime = types.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } }) || '';
+    const chunks = [];
+    try { recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+    catch (e) { stream.getTracks().forEach(t => t.stop()); say('Recording is not supported in this browser.', 'التسجيل غير مدعوم في هذا المتصفح. جرّبي Safari أو Chrome.'); return; }
+    recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (recURL) URL.revokeObjectURL(recURL);
+      const type = recorder.mimeType || (chunks[0] && chunks[0].type) || mime || 'audio/mp4';
+      recURL = URL.createObjectURL(new Blob(chunks, { type }));
+      if (!myAud) { myAud = document.createElement('audio'); myAud.controls = true; myAud.style.cssText = 'width:100%;margin-top:8px'; recBtn.parentNode.after(myAud); }
+      myAud.src = recURL; myAud.load();
+      myPlay.disabled = false;
+      recBtn.innerHTML = '● Record again'; recBtn.classList.remove('on');
+      say('Done! Play your voice, then play the original and compare.', 'تم! استمعي إلى صوتك ثم إلى الأصل وقارني.');
+    };
+    if (audio) audio.pause();
+    recorder.start(500);
+    recBtn.innerHTML = '<span class="recdot"></span>Stop'; recBtn.classList.add('on');
+    say('Recording… read or shadow the text now. Press Stop when you finish.', 'جارٍ التسجيل… اقرئي النص الآن، ثم اضغطي Stop.');
   };
-  myPlay.onclick = () => { if(recURL){ if(audio) audio.pause(); new Audio(recURL).play(); } };
+  myPlay.onclick = () => { if (myAud) { if (audio) audio.pause(); myAud.currentTime = 0; const p = myAud.play(); if (p && p.catch) p.catch(() => {}); } };
 }
 
 function challenge(){
